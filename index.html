@@ -65,6 +65,17 @@
   .chip.fav-chip{color:var(--accent-ink);}
   .chip.fav-chip.active{background:var(--accent);border-color:var(--accent);color:#fff;}
   #countTag{color:var(--ink-muted);font-size:13px;margin-left:auto;}
+  .sel{font-family:'IBM Plex Mono',monospace;font-size:12px;color:var(--ink);background:var(--surface);border:1px solid var(--line);padding:6px 10px;border-radius:999px;cursor:pointer;max-width:100%;}
+  .sel:hover,.sel:focus{border-color:var(--accent);outline:none;}
+  .sel.active{background:var(--accent-soft);border-color:var(--accent);color:var(--accent-ink);}
+  .pager{display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:center;margin:16px 0;}
+  .pager button{font-family:'IBM Plex Mono',monospace;font-size:12.5px;min-width:34px;border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:8px;padding:6px 10px;cursor:pointer;}
+  .pager button:hover:not(:disabled){border-color:var(--accent);color:var(--accent-ink);}
+  .pager button.active{background:var(--accent);border-color:var(--accent);color:#fff;}
+  .pager button:disabled{opacity:.35;cursor:default;}
+  .pager .gap{color:var(--ink-muted);padding:0 2px;}
+  .pager .info{width:100%;text-align:center;font-size:12.5px;color:var(--ink-muted);}
+  .empty{text-align:center;color:var(--ink-muted);padding:32px 0;}
   .actions{display:flex;flex-wrap:wrap;gap:8px;}
   .btn{font-family:inherit;font-size:13px;border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:8px;padding:8px 12px;cursor:pointer;}
   .btn:hover{border-color:var(--accent);color:var(--accent-ink);}
@@ -145,7 +156,6 @@
       <input id="search" type="text" placeholder="Cerca per carrer, zona, agència…">
     </div>
     <div class="chips" id="chipsCiutat"></div>
-    <div class="chips" id="chipsZona" hidden></div>
     <div class="actions">
       <button class="btn primary" id="add">+ Afegeix pis</button>
       <button class="btn" id="refresh">↻ Actualitza</button>
@@ -160,7 +170,9 @@
     <div>Filtres durs: <b>&le; 340.000 &euro;</b> (sostre +15% &asymp; 391.000 &euro;), <b>&ge; 70 m&sup2;</b>, <b>&ge; 2 hab.</b>, <b>&ge; 1 bany</b>, sortida exterior (balcó/terrassa) <b>imprescindible</b>.</div>
   </div>
 
+  <div class="pager" id="pagerTop"></div>
   <div id="list"></div>
+  <div class="pager" id="pagerBottom"></div>
 
   <footer class="page">
     <h3>Notes</h3>
@@ -182,6 +194,7 @@ const SB_H={ "apikey":SB_KEY, "Authorization":"Bearer "+SB_KEY, "Content-Type":"
 const REST=SB_URL+"/rest/v1/pisos";
 
 let data=[], rowIds=[], nousSet=new Set(), ciutatFilter='', zonaFilter='', favoritesFilter=false;
+const PAGE_SIZE=25; let page=0;
 const openLinks=new Set();
 
 function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); }
@@ -318,90 +331,125 @@ function updateCard(details,ri){
 async function toggleFavorit(ri){
   const row=data[ri]; if(!row)return;
   row[FAV_I]=row[FAV_I]==='Sí'?'':'Sí';
-  const details=document.querySelectorAll('#list .item')[ri];
+  const details=document.querySelector('#list .item[data-ri="'+ri+'"]');
   if(details) updateCard(details,ri);
-  renderChips(); applyFilter();
+  renderChips(); updateCount();
   await saveRow(ri);
 }
 
-function render(){
-  const list=document.getElementById('list'); list.innerHTML='';
-  data.forEach(function(row,ri){
-    const d=document.createElement('details'); d.className='item';
-    if(openLinks.has(row[LINK_I]) && row[LINK_I]) d.open=true;
-    const s=document.createElement('summary'); s.innerHTML=buildSummary(row,ri); d.appendChild(s);
-    // el cos (22 camps editables) només es construeix quan s'obre la fitxa
-    let built=false;
-    d._build=function(){
-      if(built)return; built=true;
-      const body=document.createElement('div'); body.className='item-body';
-      const cols=document.createElement('div'); cols.className='cols';
-      HEADERS.forEach(function(_,ci){ cols.appendChild(fieldBlock(row,ci,d,ri)); });
-      body.appendChild(cols);
-      const foot=document.createElement('div'); foot.className='card-foot';
-      const del=document.createElement('button'); del.className='del'; del.textContent='Elimina';
-      del.onclick=function(){ deleteRow(ri); };
-      foot.appendChild(del); body.appendChild(foot); d.appendChild(body);
-    };
-    if(d.open) d._build();
-    d.addEventListener('toggle',function(){ if(d.open) d._build(); const k=data[ri]&&data[ri][LINK_I]; if(!k)return; if(d.open)openLinks.add(k); else openLinks.delete(k); });
-    list.appendChild(d);
-  });
-  renderChips(); applyFilter();
+function buildItem(ri){
+  const row=data[ri];
+  const d=document.createElement('details'); d.className='item'; d.dataset.ri=ri;
+  if(openLinks.has(row[LINK_I]) && row[LINK_I]) d.open=true;
+  const s=document.createElement('summary'); s.innerHTML=buildSummary(row,ri); d.appendChild(s);
+  // el cos (22 camps editables) només es construeix quan s'obre la fitxa
+  let built=false;
+  d._build=function(){
+    if(built)return; built=true;
+    const body=document.createElement('div'); body.className='item-body';
+    const cols=document.createElement('div'); cols.className='cols';
+    HEADERS.forEach(function(_,ci){ cols.appendChild(fieldBlock(row,ci,d,ri)); });
+    body.appendChild(cols);
+    const foot=document.createElement('div'); foot.className='card-foot';
+    const del=document.createElement('button'); del.className='del'; del.textContent='Elimina';
+    del.onclick=function(){ deleteRow(ri); };
+    foot.appendChild(del); body.appendChild(foot); d.appendChild(body);
+  };
+  if(d.open) d._build();
+  d.addEventListener('toggle',function(){ if(d.open) d._build(); const k=data[ri]&&data[ri][LINK_I]; if(!k)return; if(d.open)openLinks.add(k); else openLinks.delete(k); });
+  return d;
 }
 
+function render(){ renderChips(); applyFilter(); }
+
+function setFilter(fn){ fn(); page=0; renderChips(); applyFilter(); }
+
 function renderChips(){
-  const boxCiutat=document.getElementById('chipsCiutat');
-  const boxZona=document.getElementById('chipsZona');
-  let tag=document.getElementById('countTag');
-  if(tag) tag.remove();
-  if(!tag){ tag=document.createElement('span'); tag.id='countTag'; }
-  boxCiutat.innerHTML='';
+  const box=document.getElementById('chipsCiutat');
+  box.innerHTML='';
 
   const nFav=data.filter(function(r){return r[FAV_I]==='Sí';}).length;
   const favChip=document.createElement('span'); favChip.className='chip fav-chip'+(favoritesFilter?' active':'');
   favChip.textContent='★ Preferits'+(nFav?' ('+nFav+')':'');
-  favChip.onclick=function(){ favoritesFilter=!favoritesFilter; renderChips(); applyFilter(); };
-  boxCiutat.appendChild(favChip);
+  favChip.onclick=function(){ setFilter(function(){ favoritesFilter=!favoritesFilter; }); };
+  box.appendChild(favChip);
 
-  const ciutats=Array.from(new Set(data.map(function(r){return r[CIUTAT_I];}).filter(Boolean)));
-  const allC=document.createElement('span'); allC.className='chip'+(ciutatFilter===''?' active':''); allC.textContent='Totes les poblacions';
-  allC.onclick=function(){ ciutatFilter=''; zonaFilter=''; renderChips(); applyFilter(); };
-  boxCiutat.appendChild(allC);
-  ciutats.forEach(function(c){
-    const chip=document.createElement('span'); chip.className='chip'+(ciutatFilter===c?' active':''); chip.textContent=c;
-    chip.onclick=function(){ ciutatFilter=(ciutatFilter===c?'':c); zonaFilter=''; renderChips(); applyFilter(); };
-    boxCiutat.appendChild(chip);
-  });
-
-  boxZona.innerHTML='';
-  if(ciutatFilter){
-    boxZona.hidden=false;
-    const zones=Array.from(new Set(data.filter(function(r){return r[CIUTAT_I]===ciutatFilter;}).map(function(r){return r[ZONA_I];}).filter(Boolean)));
-    const allZ=document.createElement('span'); allZ.className='chip'+(zonaFilter===''?' active':''); allZ.textContent='Tots els barris';
-    allZ.onclick=function(){ zonaFilter=''; renderChips(); applyFilter(); };
-    boxZona.appendChild(allZ);
-    zones.forEach(function(z){ const c=document.createElement('span'); c.className='chip'+(zonaFilter===z?' active':''); c.textContent=z; c.onclick=function(){ zonaFilter=(zonaFilter===z?'':z); renderChips(); applyFilter(); }; boxZona.appendChild(c); });
-    boxZona.appendChild(tag);
-  } else {
-    boxZona.hidden=true;
-    boxCiutat.appendChild(tag);
+  function counts(rows,idx){ const m=new Map(); rows.forEach(function(r){ const v=r[idx]; if(v) m.set(v,(m.get(v)||0)+1); }); return Array.from(m.entries()).sort(function(a,b){ return a[0].localeCompare(b[0],'ca'); }); }
+  function makeSelect(label,allLabel,entries,cur,onchange){
+    const sel=document.createElement('select'); sel.className='sel'+(cur?' active':''); sel.setAttribute('aria-label',label);
+    const o0=document.createElement('option'); o0.value=''; o0.textContent=allLabel; sel.appendChild(o0);
+    entries.forEach(function(e){ const o=document.createElement('option'); o.value=e[0]; o.textContent=e[0]+' ('+e[1]+')'; if(e[0]===cur)o.selected=true; sel.appendChild(o); });
+    sel.onchange=function(){ onchange(sel.value); };
+    return sel;
   }
+
+  box.appendChild(makeSelect('Població','Totes les poblacions ('+data.length+')',counts(data,CIUTAT_I),ciutatFilter,
+    function(v){ setFilter(function(){ ciutatFilter=v; zonaFilter=''; }); }));
+  if(ciutatFilter){
+    const rows=data.filter(function(r){return r[CIUTAT_I]===ciutatFilter;});
+    box.appendChild(makeSelect('Barri','Tots els barris ('+rows.length+')',counts(rows,ZONA_I),zonaFilter,
+      function(v){ setFilter(function(){ zonaFilter=v; }); }));
+  }
+  const tag=document.createElement('span'); tag.id='countTag'; box.appendChild(tag);
+}
+
+function matchRow(row,q){
+  if(ciutatFilter && row[CIUTAT_I]!==ciutatFilter) return false;
+  if(zonaFilter && row[ZONA_I]!==zonaFilter) return false;
+  if(favoritesFilter && row[FAV_I]!=='Sí') return false;
+  return !q || row.join(' ').toLowerCase().indexOf(q)!==-1;
+}
+
+let filtered=[];
+function updateCount(){
+  const q=document.getElementById('search').value.trim();
+  const tag=document.getElementById('countTag'); if(!tag)return;
+  tag.textContent=(q||ciutatFilter||zonaFilter||favoritesFilter)?(filtered.length+' / '+data.length):(data.length+' en total');
 }
 
 function applyFilter(){
   const q=document.getElementById('search').value.trim().toLowerCase();
-  const items=Array.prototype.slice.call(document.querySelectorAll('.item'));
-  let shown=0;
-  items.forEach(function(it,i){
-    const row=data[i]; if(!row){ it.hidden=true; return; }
-    const okCiutat=!ciutatFilter || row[CIUTAT_I]===ciutatFilter;
-    const okZona=!zonaFilter || row[ZONA_I]===zonaFilter;
-    const okFav=!favoritesFilter || row[FAV_I]==='Sí';
-    const okText=!q || (it.firstChild.textContent+' '+row.join(' ')).toLowerCase().indexOf(q)!==-1;
-    const match=okCiutat&&okZona&&okFav&&okText; it.hidden=!match; if(match)shown++;
+  filtered=[];
+  data.forEach(function(row,i){ if(matchRow(row,q)) filtered.push(i); });
+  const pages=Math.max(1,Math.ceil(filtered.length/PAGE_SIZE));
+  if(page>=pages) page=pages-1;
+  if(page<0) page=0;
+  const list=document.getElementById('list'); list.innerHTML='';
+  const frag=document.createDocumentFragment();
+  filtered.slice(page*PAGE_SIZE,(page+1)*PAGE_SIZE).forEach(function(ri){ frag.appendChild(buildItem(ri)); });
+  list.appendChild(frag);
+  if(!filtered.length) list.innerHTML='<p class="empty">Cap pis amb aquests filtres.</p>';
+  renderPager('pagerTop',pages); renderPager('pagerBottom',pages);
+  updateCount();
+}
+
+function goPage(p){
+  page=p; applyFilter();
+  const top=document.getElementById('pagerTop');
+  const tb=document.querySelector('.toolbar');
+  window.scrollTo({top:top.getBoundingClientRect().top+window.scrollY-(tb?tb.offsetHeight:0)-8});
+}
+
+function renderPager(id,pages){
+  const el=document.getElementById(id); el.innerHTML='';
+  if(pages<=1) return;
+  function btn(label,p,opts){
+    const b=document.createElement('button'); b.type='button'; b.textContent=label;
+    if(opts&&opts.active) b.className='active';
+    if(opts&&opts.disabled) b.disabled=true; else b.onclick=function(){ goPage(p); };
+    el.appendChild(b);
+  }
+  btn('‹',page-1,{disabled:page===0});
+  const set=new Set([0,pages-1,page-1,page,page+1]);
+  let prev=-1;
+  Array.from(set).filter(function(p){return p>=0&&p<pages;}).sort(function(a,b){return a-b;}).forEach(function(p){
+    if(p-prev>1){ const g=document.createElement('span'); g.className='gap'; g.textContent='…'; el.appendChild(g); }
+    btn(String(p+1),p,{active:p===page}); prev=p;
   });
-  document.getElementById('countTag').textContent=(q||ciutatFilter||zonaFilter||favoritesFilter)?(shown+' / '+data.length):(data.length+' en total');
+  btn('›',page+1,{disabled:page===pages-1});
+  const info=document.createElement('span'); info.className='info';
+  info.textContent='Pisos '+(page*PAGE_SIZE+1)+'–'+Math.min((page+1)*PAGE_SIZE,filtered.length)+' de '+filtered.length;
+  el.appendChild(info);
 }
 
 function renderStats(){
@@ -423,16 +471,17 @@ async function silentRefresh(){
   }catch(e){}
 }
 
-document.getElementById('search').addEventListener('input',applyFilter);
+document.getElementById('search').addEventListener('input',function(){ page=0; applyFilter(); });
 document.getElementById('refresh').onclick=silentRefresh;
 document.getElementById('add').onclick=async function(){
   const iso=new Date().toISOString().slice(0,10);
   try{
     const created=await sbInsert({ciutat:'Barcelona', data_cerca:iso});
     const o=Array.isArray(created)?created[0]:created;
-    data.push(fromDB(o)); rowIds.push(o.id);
+    data.unshift(fromDB(o)); rowIds.unshift(o.id);
+    ciutatFilter=''; zonaFilter=''; favoritesFilter=false; document.getElementById('search').value=''; page=0;
     render(); renderStats();
-    const last=document.querySelector('#list .item:last-child'); if(last){ last.open=true; if(last._build) last._build(); const f=last.querySelector('.value[contenteditable]'); if(f)f.focus(); }
+    const first=document.querySelector('#list .item[data-ri="0"]'); if(first){ first.open=true; if(first._build) first._build(); const f=first.querySelector('.value[contenteditable]'); if(f)f.focus(); }
   }catch(e){ flash('Error afegint', true); }
 };
 document.getElementById('reset').onclick=async function(){
