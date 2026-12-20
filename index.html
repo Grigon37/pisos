@@ -101,7 +101,7 @@
   .price-badge.b-warn{background:var(--warn-soft);color:var(--warn);}
   .price-badge.b-bad{background:var(--bad-soft);color:var(--bad);}
   .item-name{font-weight:600;font-size:15px;min-width:0;}
-  .item-name .ciutat{font-weight:600;color:var(--accent-ink);}
+  .pill.ciutat{color:var(--accent-ink);background:var(--accent-soft);border:1px solid var(--accent);}
   .item-name .sub{display:block;font-weight:400;color:var(--ink-muted);font-size:12.5px;margin-top:2px;}
   .status{display:flex;gap:6px;flex:none;flex-wrap:wrap;justify-content:flex-end;max-width:230px;}
   .pill{font-family:'IBM Plex Mono',monospace;font-size:10.5px;font-weight:600;letter-spacing:.02em;border-radius:5px;padding:3px 6px;color:var(--no);background:var(--surface-alt);white-space:nowrap;}
@@ -281,8 +281,7 @@ function buildSummary(row,ri){
   const ext=(row[EXT_I]||'').trim();
   const em=eurm2(row[PREU_I],row[M2_I]);
   const ciu=(row[CIUTAT_I]||'').trim();
-  const sub=[ciu?'<span class="ciutat">'+esc(ciu)+'</span>':'']
-    .concat([row[ZONA_I],row[TRANS_I],em].filter(Boolean).map(esc)).filter(Boolean).join(' · ');
+  const sub=[row[ZONA_I],row[TRANS_I],em].filter(Boolean).map(esc).join(' · ');
   const link=row[LINK_I]||'';
   const linkOk=isUrl(link);
   const isFav=row[FAV_I]==='Sí';
@@ -290,6 +289,7 @@ function buildSummary(row,ri){
     +'<span class="price-badge '+bi.cls+'">'+esc(row[PREU_I]||'—')+'</span>'
     +'<span class="item-name">'+esc(row[CARRER_I]||'(sense carrer)')+'<span class="sub">'+sub+'</span></span>'
     +'<span class="status">'
+    +(ciu?'<span class="pill ciutat">'+esc(ciu)+'</span>':'')
     +'<a class="open-link-sm'+(linkOk?'':' off')+'" href="'+(linkOk?esc(link):'#')+'" target="_blank" rel="noopener" onclick="event.stopPropagation()" title="Obre l\'enllaç">↗</a>'
     +(row[M2_I]?'<span class="pill">'+esc(row[M2_I])+' m²</span>':'')
     +(row[HAB_I]?'<span class="pill">'+esc(row[HAB_I])+' hab</span>':'')
